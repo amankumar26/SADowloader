@@ -95,3 +95,7 @@ function App() {
 
 createRoot(document.getElementById('root')).render(<App/>);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone) {
+  window.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  window.addEventListener('gesturestart', e => e.preventDefault());
+}

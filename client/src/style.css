@@ -21,6 +21,11 @@
 
 * { box-sizing: border-box; }
 
+html, body {
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+
 body {
   margin: 0;
   min-width: 320px;
