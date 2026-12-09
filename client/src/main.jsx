@@ -15,6 +15,12 @@ function detectSource(value) {
   catch { return ''; }
 }
 function formatDuration(seconds) { if (!seconds) return 'Duration unavailable'; const total = Math.floor(seconds), h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60; return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`; }
+function formatTimeInput(raw) {
+  const digits = raw.replace(/\D/g, '').slice(0, 6);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, -2)}:${digits.slice(-2)}`;
+  return `${digits.slice(0, -4)}:${digits.slice(-4, -2)}:${digits.slice(-2)}`;
+}
 function App() {
   const [url, setUrl] = useState(''); const [info, setInfo] = useState(null); const [mode, setMode] = useState('video'); const [quality, setQuality] = useState('720');
   const [start, setStart] = useState(''); const [end, setEnd] = useState(''); const [loading, setLoading] = useState(false);
@@ -54,7 +60,7 @@ function App() {
           <div className="section-divider"/><span className="step-label">03 / CHOOSE YOUR FORMAT</span><div className="format-options"><button className={mode === 'video' ? 'format-option selected' : 'format-option'} onClick={() => setMode('video')}><span className="format-icon"><Video size={19}/></span><span><b>Video</b><small>MP4 · With sound</small></span>{mode === 'video' && <Check className="format-check" size={17}/>}</button><button className={mode === 'audio' ? 'format-option selected' : 'format-option'} onClick={() => setMode('audio')}><span className="format-icon"><Music2 size={19}/></span><span><b>Audio</b><small>MP3 · Audio only</small></span>{mode === 'audio' && <Check className="format-check" size={17}/>}</button></div>
           {mode === 'video' && <div className="quality-row">{[['480','480p · Fast'],['720','720p · Balanced'],['1080','1080p · HD'],['best','Best']].map(([q, label]) => <button key={q} className={quality === q ? 'quality-pill selected' : 'quality-pill'} onClick={() => setQuality(q)}>{label}</button>)}</div>}
           <button className="trim-toggle" onClick={() => setTrimOpen(!trimOpen)}><span><Scissors size={17}/> Trim your media <small>Optional</small></span><ChevronDown className={trimOpen ? 'chevron up' : 'chevron'}/></button>
-          {trimOpen && <div className="trim-fields"><label>Start time<input type="text" inputMode="numeric" placeholder="0:00 (e.g. 12:35)" value={start} onChange={e => setStart(e.target.value)}/></label><label>End time<input type="text" inputMode="numeric" placeholder={info.duration ? formatDuration(info.duration) : '16:34'} value={end} onChange={e => setEnd(e.target.value)}/></label><p>Enter times as MM:SS (e.g. 12:35), HH:MM:SS, or seconds. Leave both empty for full media.</p></div>}
+          {trimOpen && <div className="trim-fields"><label>Start time<input type="text" inputMode="numeric" placeholder="0:00 (e.g. 12:35)" value={start} onChange={e => setStart(formatTimeInput(e.target.value))}/></label><label>End time<input type="text" inputMode="numeric" placeholder={info.duration ? formatDuration(info.duration) : '16:34'} value={end} onChange={e => setEnd(formatTimeInput(e.target.value))}/></label><p>Type digits (e.g. 1235 → 12:35 or 10530 → 1:05:30). Leave both empty for full media.</p></div>}
           <button className="primary-btn final-download" onClick={download} disabled={downloading}>{downloading ? <><LoaderCircle className="spin" size={18}/> {progress?.percent ? `${progress.stage} ${Math.round(progress.percent)}%${progress.eta ? ` · ETA ${progress.eta}` : ''}` : (progress?.stage || 'Preparing your file...')}</> : <><Download size={18}/> Download {mode === 'audio' ? 'MP3 audio' : 'video'}</>}</button>
           {downloading && progress && <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.max(4, progress.percent || 0)}%` }}/></div>}
           <p className="processing-note">{downloading && progress?.speed ? `Speed: ${progress.speed}` : 'Processing time depends on the source and file size.'}</p>
