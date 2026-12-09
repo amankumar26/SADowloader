@@ -24,8 +24,15 @@ function formatTimeInput(raw) {
 function App() {
   const [url, setUrl] = useState(''); const [info, setInfo] = useState(null); const [mode, setMode] = useState('video'); const [quality, setQuality] = useState('720');
   const [start, setStart] = useState(''); const [end, setEnd] = useState(''); const [loading, setLoading] = useState(false);
-  const [downloading, setDownloading] = useState(false); const [progress, setProgress] = useState(null); const [error, setError] = useState(''); const [trimOpen, setTrimOpen] = useState(false);
+  const [downloading, setDownloading] = useState(false); const [progress, setProgress] = useState(null); const [error, setError] = useState(''); const [trimOpen, setTrimOpen] = useState(false); const [installPrompt, setInstallPrompt] = useState(null);
   const source = useMemo(() => detectSource(url.trim()), [url]);
+  useEffect(() => {
+    const onPrompt = e => { e.preventDefault(); setInstallPrompt(e); };
+    const onInstalled = () => setInstallPrompt(null);
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => { window.removeEventListener('beforeinstallprompt', onPrompt); window.removeEventListener('appinstalled', onInstalled); };
+  }, []);
   const clearMedia = () => { setInfo(null); setError(''); setStart(''); setEnd(''); setTrimOpen(false); };
   const fetchInfo = async () => {
     if (!url.trim()) { setError('Paste a video link to get started.'); return; }
@@ -56,7 +63,7 @@ function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [info, downloading]);
   return <main className="page-shell">
-    <nav className="nav"><a className="brand" href="#top"><span className="brand-mark"><ArrowDownToLine size={19}/></span><span>SA <b>DOWNLOADER</b></span></a><span className="nav-note"><span className="live-dot"/> Simple. Fast. Free.</span></nav>
+    <nav className="nav"><a className="brand" href="#top"><span className="brand-mark"><ArrowDownToLine size={19}/></span><span>SA <b>DOWNLOADER</b></span></a><div className="nav-actions">{installPrompt && <button className="install-btn" onClick={async () => { installPrompt.prompt(); await installPrompt.userChoice; setInstallPrompt(null); }}><Download size={14}/> Install app</button>}<span className="nav-note"><span className="live-dot"/> Simple. Fast. Free.</span></div></nav>
     <section className="hero" id="top"><div className="eyebrow"><Sparkles size={14}/> YOUR MEDIA, YOUR WAY</div><h1>Everything you want.<br/><span>One simple download.</span></h1><p className="hero-copy">Save videos and audio from supported public links.<br className="desktop"/> No complicated steps. Just paste and go.</p>
       <div className="download-card">
         <div className="card-top"><div><span className="step-label">01 / ADD YOUR LINK</span><h2>Paste a video URL</h2></div><span className="link-icon"><Link2 size={19}/></span></div>
@@ -87,3 +94,4 @@ function App() {
 }
 
 createRoot(document.getElementById('root')).render(<App/>);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

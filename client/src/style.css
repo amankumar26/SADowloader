@@ -60,6 +60,22 @@ body {
   box-shadow: var(--neu-out-sm);
 }
 
+.nav-actions { display: flex; align-items: center; gap: 10px; }
+
+.install-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: var(--yellow);
+  color: var(--ink);
+  font: 700 12px 'DM Sans', sans-serif;
+  box-shadow: var(--neu-out-sm);
+  cursor: pointer;
+}
+
 .nav-note {
   font-size: 12px;
   font-weight: 500;
@@ -509,6 +525,7 @@ footer p { font-size: 10px; color: var(--muted); max-width: 400px; text-align: c
   footer { padding: 20px 0; flex-wrap: wrap; justify-content: center; }
   footer p { order: 3; flex-basis: 100%; margin: 0; }
   .copyright { font-size: 9px; }
+  .install-btn { font-size: 11px; padding: 6px 10px; }
   .nav-note { font-size: 10px; padding: 6px 10px; }
   .trim-fields { gap: 10px; }
 }
