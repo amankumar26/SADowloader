@@ -2,7 +2,18 @@
   "name": "sa-downloader-server",
   "version": "1.0.0",
   "type": "module",
-  "scripts": {"dev": "nodemon index.js", "start": "node index.js"},
-  "dependencies": {"cors": "^2.8.5", "express": "^4.21.2", "express-rate-limit": "^7.5.0", "helmet": "^8.0.0"},
-  "devDependencies": {"nodemon": "^3.1.7"}
+  "scripts": {
+    "dev": "nodemon index.js",
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.7"
+  }
 }

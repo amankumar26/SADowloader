@@ -7,6 +7,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { attachShareSignaling } from './share.js';
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -356,3 +357,4 @@ function friendly(err) {
 }
 const server = app.listen(PORT, '0.0.0.0', () => console.log(`SA DOWNLOADER API running on http://0.0.0.0:${PORT}`));
 server.requestTimeout = 0;
+attachShareSignaling(app, server);
