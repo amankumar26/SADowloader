@@ -8,10 +8,14 @@ const sources = [
   { name: 'YouTube', hosts: ['youtube.com', 'youtu.be'] }, { name: 'Instagram', hosts: ['instagram.com'] },
   { name: 'TikTok', hosts: ['tiktok.com'] }, { name: 'Facebook', hosts: ['facebook.com', 'fb.watch'] },
   { name: 'X / Twitter', hosts: ['x.com', 'twitter.com'] }, { name: 'Vimeo', hosts: ['vimeo.com'] },
-  { name: 'Reddit', hosts: ['reddit.com', 'redd.it'] }
+  { name: 'Reddit', hosts: ['reddit.com', 'redd.it'] }, { name: 'Pinterest', hosts: ['pinterest.com', 'pin.it'] }
 ];
 function detectSource(value) {
-  try { const host = new URL(value).hostname.toLowerCase().replace(/^www\./, ''); return sources.find(s => s.hosts.some(h => host === h || host.endsWith('.' + h)))?.name || (host ? 'Unsupported source' : ''); }
+  try {
+    const host = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
+    if (/^([a-z0-9-]+\.)*pinterest\.[a-z.]+$/.test(host)) return 'Pinterest';
+    return sources.find(s => s.hosts.some(h => host === h || host.endsWith('.' + h)))?.name || (host ? 'Unsupported source' : '');
+  }
   catch { return ''; }
 }
 function formatDuration(seconds) { if (!seconds) return 'Duration unavailable'; const total = Math.floor(seconds), h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60; return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`; }
@@ -86,7 +90,7 @@ function App() {
           <p className="processing-note">{downloading && progress?.speed ? `Speed: ${progress.speed}` : 'Processing time depends on the source and file size.'}</p>
         </div>
       </div>}
-      <div className="platforms"><span>SUPPORTED SOURCE DETECTION</span><div>{['YouTube','Instagram','TikTok','Facebook','X / Twitter','Vimeo','Reddit'].map(s => <span key={s}>{s}</span>)}</div></div>
+      <div className="platforms"><span>SUPPORTED SOURCE DETECTION</span><div>{['YouTube','Instagram','TikTok','Facebook','X / Twitter','Vimeo','Reddit','Pinterest'].map(s => <span key={s}>{s}</span>)}</div></div>
     </section>
     <section className="how"><div className="how-title"><span className="step-label">MADE TO BE EASY</span><h2>Three steps. That's it.</h2></div><div className="steps"><article><span>01</span><div className="step-icon"><Link2/></div><h3>Paste your link</h3><p>Copy a public video URL and drop it into the box.</p></article><article><span>02</span><div className="step-icon"><AudioLines/></div><h3>Choose what you need</h3><p>Pick video or audio, and trim the exact section if you like.</p></article><article><span>03</span><div className="step-icon"><Download/></div><h3>Download & enjoy</h3><p>Your file is prepared and saved directly to your device.</p></article></div></section>
     <footer><a className="brand" href="#top"><span className="brand-mark"><ArrowDownToLine size={17}/></span><span>SA <b>DOWNLOADER</b></span></a><p>Only download content you own or have permission to use. Respect creators and platform terms.</p><span className="copyright">© {new Date().getFullYear()} SA DOWNLOADER</span></footer>

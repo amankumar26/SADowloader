@@ -18,14 +18,15 @@ app.use('/api', rateLimit({ windowMs: 60_000, limit: 15, standardHeaders: true, 
 
 const ALLOWED_HOSTS = [
   'youtube.com', 'youtu.be', 'instagram.com', 'tiktok.com', 'facebook.com',
-  'fb.watch', 'x.com', 'twitter.com', 'vimeo.com', 'reddit.com', 'redd.it'
+  'fb.watch', 'x.com', 'twitter.com', 'vimeo.com', 'reddit.com', 'redd.it',
+  'pinterest.com', 'pin.it'
 ];
 function validateUrl(raw) {
   let u;
   try { u = new URL(raw); } catch { throw new Error('Please enter a valid URL.'); }
   if (u.protocol !== 'https:') throw new Error('Only secure HTTPS links are supported.');
   const host = u.hostname.toLowerCase().replace(/^www\./, '');
-  const allowed = ALLOWED_HOSTS.some(d => host === d || host.endsWith(`.${d}`));
+  const allowed = ALLOWED_HOSTS.some(d => host === d || host.endsWith(`.${d}`)) || /^([a-z0-9-]+\.)*pinterest\.[a-z.]+$/.test(host);
   if (!allowed) throw new Error('This source is not supported yet.');
   return u.toString();
 }
