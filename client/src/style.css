@@ -435,6 +435,21 @@ body {
   box-shadow: var(--neu-in);
 }
 .trim-fields p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 10px; }
+.trim-summary {
+  grid-column: 1 / -1;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--yellow);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--neu-out-sm);
+}
+.trim-summary.warn {
+  background: var(--surface);
+  color: #b91c1c;
+  box-shadow: var(--neu-in);
+}
 
 .final-download { margin-top: 17px; }
 .progress-track {

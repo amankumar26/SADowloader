@@ -25,6 +25,17 @@ function formatTimeInput(raw) {
   if (digits.length <= 4) return `${digits.slice(0, -2)}:${digits.slice(-2)}`;
   return `${digits.slice(0, -4)}:${digits.slice(-4, -2)}:${digits.slice(-2)}`;
 }
+function parseTimeSeconds(val) {
+  const s = String(val || '').trim();
+  if (!s) return null;
+  if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s);
+  if (/^\d{1,3}(?::\d{1,2}){1,2}$/.test(s)) {
+    const p = s.split(':').map(Number);
+    if (p.length === 2) return p[1] < 60 ? p[0] * 60 + p[1] : NaN;
+    return p[1] < 60 && p[2] < 60 ? p[0] * 3600 + p[1] * 60 + p[2] : NaN;
+  }
+  return NaN;
+}
 function subscribeProgress(jobId, onUpdate) {
   const es = new EventSource(`${API}/api/progress-stream/${jobId}`);
   es.onmessage = e => {
@@ -43,6 +54,16 @@ function App() {
   const [start, setStart] = useState(''); const [end, setEnd] = useState(''); const [loading, setLoading] = useState(false); const [fetchProgress, setFetchProgress] = useState(null);
   const [downloading, setDownloading] = useState(false); const [progress, setProgress] = useState(null); const [error, setError] = useState(''); const [trimOpen, setTrimOpen] = useState(false); const [installPrompt, setInstallPrompt] = useState(null);
   const source = useMemo(() => detectSource(url.trim()), [url]);
+  const trimInfo = useMemo(() => {
+    if (!start && !end) return null;
+    const s = start ? parseTimeSeconds(start) : 0;
+    const e = end ? parseTimeSeconds(end) : null;
+    if (Number.isNaN(s) || Number.isNaN(e)) return { error: 'Invalid time format' };
+    if (e === null) return null;
+    if (e <= s) return { error: 'End time must be after start time' };
+    const diff = Math.round(e - s);
+    return { seconds: diff, formatted: formatDuration(diff) };
+  }, [start, end]);
   useEffect(() => {
     const onPrompt = e => { e.preventDefault(); setInstallPrompt(e); };
     const onInstalled = () => setInstallPrompt(null);
@@ -97,8 +118,8 @@ function App() {
           <div className="section-divider"/><span className="step-label">03 / CHOOSE YOUR FORMAT</span><div className="format-options"><button className={mode === 'video' ? 'format-option selected' : 'format-option'} onClick={() => setMode('video')}><span className="format-icon"><Video size={19}/></span><span><b>Video</b><small>MP4 · With sound</small></span>{mode === 'video' && <Check className="format-check" size={17}/>}</button><button className={mode === 'audio' ? 'format-option selected' : 'format-option'} onClick={() => setMode('audio')}><span className="format-icon"><Music2 size={19}/></span><span><b>Audio</b><small>MP3 · Audio only</small></span>{mode === 'audio' && <Check className="format-check" size={17}/>}</button></div>
           {mode === 'video' && <div className="quality-row">{[['480','480p · Fast'],['720','720p · Balanced'],['1080','1080p · HD'],['best','Best']].map(([q, label]) => <button key={q} className={quality === q ? 'quality-pill selected' : 'quality-pill'} onClick={() => setQuality(q)}>{label}</button>)}</div>}
           {mode === 'audio' && <div className="quality-row">{[['normal','Normal Audio'],['vocals','Vocals · Fast'],['music','Music · Fast'],['vocals-ai','Vocals · Demucs AI'],['music-ai','Music · Demucs AI']].map(([t, label]) => <button key={t} className={audioType === t ? 'quality-pill selected' : 'quality-pill'} onClick={() => setAudioType(t)}>{label}</button>)}</div>}
-          <button className="trim-toggle" onClick={() => setTrimOpen(!trimOpen)}><span><Scissors size={17}/> Trim your media <small>Optional</small></span><ChevronDown className={trimOpen ? 'chevron up' : 'chevron'}/></button>
-          {trimOpen && <div className="trim-fields"><label>Start time<input type="text" inputMode="numeric" placeholder="0:00 (e.g. 12:35)" value={start} onChange={e => setStart(formatTimeInput(e.target.value))}/></label><label>End time<input type="text" inputMode="numeric" placeholder={info.duration ? formatDuration(info.duration) : '16:34'} value={end} onChange={e => setEnd(formatTimeInput(e.target.value))}/></label><p>Type digits (e.g. 1235 → 12:35 or 10530 → 1:05:30). Leave both empty for full media.</p></div>}
+          <button className="trim-toggle" onClick={() => setTrimOpen(!trimOpen)}><span><Scissors size={17}/> Trim your media <small>{trimInfo?.seconds ? `${trimInfo.formatted}` : 'Optional'}</small></span><ChevronDown className={trimOpen ? 'chevron up' : 'chevron'}/></button>
+          {trimOpen && <div className="trim-fields"><label>Start time<input type="text" inputMode="numeric" placeholder="0:00 (e.g. 12:35)" value={start} onChange={e => setStart(formatTimeInput(e.target.value))}/></label><label>End time<input type="text" inputMode="numeric" placeholder={info.duration ? formatDuration(info.duration) : '16:34'} value={end} onChange={e => setEnd(formatTimeInput(e.target.value))}/></label>{trimInfo && <div className={trimInfo.error ? 'trim-summary warn' : 'trim-summary'}>{trimInfo.error || <>Total trim time: <b>{trimInfo.formatted}</b> ({trimInfo.seconds}s)</>}</div>}<p>Type digits (e.g. 1235 → 12:35 or 10530 → 1:05:30). Leave both empty for full media.</p></div>}
           {error && <div className="error"><X size={16}/>{error}</div>}
           <button className="primary-btn final-download" onClick={download} disabled={downloading}>{downloading ? <><LoaderCircle className="spin" size={18}/> {progress ? `${progress.stage} ${Math.round(progress.percent || 0)}%${progress.eta ? ` · ETA ${progress.eta}` : ''}` : 'Preparing your file...'}</> : <><Download size={18}/> {mode === 'audio' ? (audioType.startsWith('vocals') ? 'Download Vocals (MP3)' : audioType.startsWith('music') ? 'Download Music (MP3)' : 'Download MP3 audio') : 'Download video'}</>}</button>
           {downloading && progress && <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.max(4, progress.percent || 0)}%` }}/></div>}
