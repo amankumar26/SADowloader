@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowDownToLine, AudioLines, Check, ChevronDown, Clipboard, Clock3, Download, FileAudio, FileVideo, Link2, LoaderCircle, Music2, Scissors, ShieldCheck, Sparkles, Video, X } from 'lucide-react';
 import './style.css';
@@ -46,7 +46,14 @@ function App() {
       const objectUrl = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = objectUrl; a.download = match?.[1] || `sa-downloader.${mode === 'audio' ? 'mp3' : 'mp4'}`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(objectUrl);
     } catch (e) { setError(e.message || 'Download failed.'); } finally { clearInterval(poll); setDownloading(false); setProgress(null); }
   };
-  const reset = () => { setUrl(''); setInfo(null); setError(''); setStart(''); setEnd(''); setTrimOpen(false); };
+  const reset = () => { if (downloading) return; setUrl(''); setInfo(null); setError(''); setStart(''); setEnd(''); setTrimOpen(false); };
+  const closeModal = () => { if (downloading) return; setInfo(null); setError(''); };
+  useEffect(() => {
+    if (!info) return;
+    const onKey = e => { if (e.key === 'Escape') closeModal(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [info, downloading]);
   return <main className="page-shell">
     <nav className="nav"><a className="brand" href="#top"><span className="brand-mark"><ArrowDownToLine size={19}/></span><span>SA <b>DOWNLOADER</b></span></a><span className="nav-note"><span className="live-dot"/> Simple. Fast. Free.</span></nav>
     <section className="hero" id="top"><div className="eyebrow"><Sparkles size={14}/> YOUR MEDIA, YOUR WAY</div><h1>Everything you want.<br/><span>One simple download.</span></h1><p className="hero-copy">Save videos and audio from supported public links.<br className="desktop"/> No complicated steps. Just paste and go.</p>
@@ -55,17 +62,22 @@ function App() {
         <div className="url-box"><Link2 size={18} className="url-icon"/><input value={url} onChange={e => { setUrl(e.target.value); setInfo(null); setError(''); }} onKeyDown={e => e.key === 'Enter' && fetchInfo()} placeholder="https:// paste your link here" aria-label="Video URL"/><button className="paste-btn" onClick={async () => { try { setUrl(await navigator.clipboard.readText()); setInfo(null); setError(''); } catch { setError('Clipboard permission was not available. Paste your link manually.'); } }}><Clipboard size={15}/> Paste</button></div>
         <div className="source-row"><div className="source-detect">{source && <><span className={source === 'Unsupported source' ? 'source-dot muted' : 'source-dot'}/>{source === 'Unsupported source' ? 'Source not supported' : `Detected: ${source}`}</>}</div><span className="secure"><ShieldCheck size={14}/> Public links only</span></div>
         <button className="primary-btn" onClick={fetchInfo} disabled={loading || !url.trim()}>{loading ? <><LoaderCircle className="spin" size={18}/> Fetching media...</> : <>Fetch media <ArrowDownToLine size={18}/></>}</button>
-        {error && <div className="error"><X size={16}/>{error}</div>}
-        {info && <div className="result-panel"><div className="result-heading"><span className="step-label">02 / MEDIA FOUND</span><button className="reset-btn" onClick={reset}>Start over <X size={14}/></button></div><div className="media-info">{info.thumbnail ? <img src={info.thumbnail} alt="Media thumbnail"/> : <div className="thumbnail-fallback"><FileVideo/></div>}<div className="media-text"><h3>{info.title}</h3><p>{info.uploader || info.source} <span>·</span> <Clock3 size={13}/> {formatDuration(info.duration)}</p></div></div>
+        {error && !info && <div className="error"><X size={16}/>{error}</div>}
+      </div>
+      {info && <div className="modal-backdrop" onClick={e => e.target === e.currentTarget && closeModal()}>
+        <div className="modal-card" role="dialog" aria-modal="true" aria-label="Media options">
+          <div className="result-heading"><span className="step-label">02 / MEDIA FOUND</span><button className="reset-btn" onClick={reset} disabled={downloading}>Start over <X size={14}/></button></div>
+          <div className="media-info">{info.thumbnail ? <img src={info.thumbnail} alt="Media thumbnail"/> : <div className="thumbnail-fallback"><FileVideo/></div>}<div className="media-text"><h3>{info.title}</h3><p>{info.uploader || info.source} <span>·</span> <Clock3 size={13}/> {formatDuration(info.duration)}</p></div></div>
           <div className="section-divider"/><span className="step-label">03 / CHOOSE YOUR FORMAT</span><div className="format-options"><button className={mode === 'video' ? 'format-option selected' : 'format-option'} onClick={() => setMode('video')}><span className="format-icon"><Video size={19}/></span><span><b>Video</b><small>MP4 · With sound</small></span>{mode === 'video' && <Check className="format-check" size={17}/>}</button><button className={mode === 'audio' ? 'format-option selected' : 'format-option'} onClick={() => setMode('audio')}><span className="format-icon"><Music2 size={19}/></span><span><b>Audio</b><small>MP3 · Audio only</small></span>{mode === 'audio' && <Check className="format-check" size={17}/>}</button></div>
           {mode === 'video' && <div className="quality-row">{[['480','480p · Fast'],['720','720p · Balanced'],['1080','1080p · HD'],['best','Best']].map(([q, label]) => <button key={q} className={quality === q ? 'quality-pill selected' : 'quality-pill'} onClick={() => setQuality(q)}>{label}</button>)}</div>}
           <button className="trim-toggle" onClick={() => setTrimOpen(!trimOpen)}><span><Scissors size={17}/> Trim your media <small>Optional</small></span><ChevronDown className={trimOpen ? 'chevron up' : 'chevron'}/></button>
           {trimOpen && <div className="trim-fields"><label>Start time<input type="text" inputMode="numeric" placeholder="0:00 (e.g. 12:35)" value={start} onChange={e => setStart(formatTimeInput(e.target.value))}/></label><label>End time<input type="text" inputMode="numeric" placeholder={info.duration ? formatDuration(info.duration) : '16:34'} value={end} onChange={e => setEnd(formatTimeInput(e.target.value))}/></label><p>Type digits (e.g. 1235 → 12:35 or 10530 → 1:05:30). Leave both empty for full media.</p></div>}
+          {error && <div className="error"><X size={16}/>{error}</div>}
           <button className="primary-btn final-download" onClick={download} disabled={downloading}>{downloading ? <><LoaderCircle className="spin" size={18}/> {progress?.percent ? `${progress.stage} ${Math.round(progress.percent)}%${progress.eta ? ` · ETA ${progress.eta}` : ''}` : (progress?.stage || 'Preparing your file...')}</> : <><Download size={18}/> Download {mode === 'audio' ? 'MP3 audio' : 'video'}</>}</button>
           {downloading && progress && <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.max(4, progress.percent || 0)}%` }}/></div>}
           <p className="processing-note">{downloading && progress?.speed ? `Speed: ${progress.speed}` : 'Processing time depends on the source and file size.'}</p>
-        </div>}
-      </div>
+        </div>
+      </div>}
       <div className="platforms"><span>SUPPORTED SOURCE DETECTION</span><div>{['YouTube','Instagram','TikTok','Facebook','X / Twitter','Vimeo','Reddit'].map(s => <span key={s}>{s}</span>)}</div></div>
     </section>
     <section className="how"><div className="how-title"><span className="step-label">MADE TO BE EASY</span><h2>Three steps. That's it.</h2></div><div className="steps"><article><span>01</span><div className="step-icon"><Link2/></div><h3>Paste your link</h3><p>Copy a public video URL and drop it into the box.</p></article><article><span>02</span><div className="step-icon"><AudioLines/></div><h3>Choose what you need</h3><p>Pick video or audio, and trim the exact section if you like.</p></article><article><span>03</span><div className="step-icon"><Download/></div><h3>Download & enjoy</h3><p>Your file is prepared and saved directly to your device.</p></article></div></section>

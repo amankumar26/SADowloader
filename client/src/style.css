@@ -266,10 +266,33 @@ body {
   box-shadow: var(--neu-in);
 }
 
-.result-panel {
-  border-top: 1px solid rgba(17, 18, 22, 0.08);
-  margin-top: 24px;
-  padding-top: 22px;
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(17, 18, 22, 0.42);
+  backdrop-filter: blur(6px);
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 580px;
+  max-height: 90vh;
+  overflow-y: auto;
+  text-align: left;
+  padding: 26px;
+  border-radius: 26px;
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgba(17, 18, 22, 0.25), -6px -6px 16px rgba(255, 255, 255, 0.45);
+  animation: modalIn .18s ease-out;
+}
+
+@keyframes modalIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .media-info {
