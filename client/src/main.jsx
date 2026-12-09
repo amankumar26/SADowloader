@@ -52,8 +52,28 @@ function subscribeProgress(jobId, onUpdate) {
 function App() {
   const [url, setUrl] = useState(''); const [info, setInfo] = useState(null); const [mode, setMode] = useState('video'); const [quality, setQuality] = useState('720'); const [audioType, setAudioType] = useState('normal');
   const [start, setStart] = useState(''); const [end, setEnd] = useState(''); const [loading, setLoading] = useState(false); const [fetchProgress, setFetchProgress] = useState(null);
-  const [downloading, setDownloading] = useState(false); const [progress, setProgress] = useState(null); const [error, setError] = useState(''); const [trimOpen, setTrimOpen] = useState(false); const [installPrompt, setInstallPrompt] = useState(null);
+  const [downloading, setDownloading] = useState(false); const [progress, setProgress] = useState(null); const [statusTick, setStatusTick] = useState(0); const [error, setError] = useState(''); const [trimOpen, setTrimOpen] = useState(false); const [installPrompt, setInstallPrompt] = useState(null);
   const source = useMemo(() => detectSource(url.trim()), [url]);
+  useEffect(() => {
+    if (!downloading) { setStatusTick(0); return; }
+    const t = setInterval(() => setStatusTick(n => n + 1), 2400);
+    return () => clearInterval(t);
+  }, [downloading]);
+  const liveMessages = mode === 'audio' && audioType.endsWith('-ai')
+    ? [
+        'Analyzing audio waveform & frequencies...',
+        'AI Studio is separating vocals & music...',
+        'Isolating clean stems layer by layer...',
+        'Polishing clarity & removing background bleed...',
+        'Encoding crisp studio-grade MP3...'
+      ]
+    : [
+        'Connecting to media stream...',
+        'Fetching high-speed media chunks...',
+        'Syncing audio & video tracks...',
+        'Finalizing your file for download...'
+      ];
+  const liveMessage = liveMessages[statusTick % liveMessages.length];
   const trimInfo = useMemo(() => {
     if (!start && !end) return null;
     const s = start ? parseTimeSeconds(start) : 0;
@@ -123,7 +143,7 @@ function App() {
           {error && <div className="error"><X size={16}/>{error}</div>}
           <button className="primary-btn final-download" onClick={download} disabled={downloading}>{downloading ? <><LoaderCircle className="spin" size={18}/> {progress ? `${progress.stage} ${Math.round(progress.percent || 0)}%${progress.eta ? ` · ETA ${progress.eta}` : ''}` : 'Preparing your file...'}</> : <><Download size={18}/> {mode === 'audio' ? (audioType.startsWith('vocals') ? 'Download Vocals (MP3)' : audioType.startsWith('music') ? 'Download Music (MP3)' : 'Download MP3 audio') : 'Download video'}</>}</button>
           {downloading && progress && <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.max(4, progress.percent || 0)}%` }}/></div>}
-          <p className="processing-note">{downloading && progress?.speed ? `Speed: ${progress.speed}` : 'Processing time depends on the source and file size.'}</p>
+          <p className="processing-note">{downloading ? <span key={statusTick} className="live-msg"><Sparkles size={12}/> {liveMessage}{progress?.speed ? ` · ${progress.speed}` : ''}</span> : 'Processing time depends on the source and file size.'}</p>
         </div>
       </div>}
       <div className="platforms"><span>SUPPORTED SOURCE DETECTION</span><div>{['YouTube','Instagram','TikTok','Facebook','X / Twitter','Vimeo','Reddit','Pinterest'].map(s => <span key={s}>{s}</span>)}</div></div>

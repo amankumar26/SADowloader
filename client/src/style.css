@@ -467,7 +467,10 @@ body {
   background: linear-gradient(90deg, var(--ink), var(--yellow-deep));
   transition: width .3s ease;
 }
-.processing-note { text-align: center; color: var(--muted); font-size: 10px; font-weight: 500; margin: 10px 0 0; }
+.processing-note { text-align: center; color: var(--muted); font-size: 11px; font-weight: 500; margin: 10px 0 0; min-height: 18px; }
+.live-msg { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 600; animation: fadePulse .35s ease; }
+.live-msg svg { color: var(--yellow-deep); }
+@keyframes fadePulse { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 
 .platforms { margin: 34px auto 0; max-width: 660px; }
 .platforms > span { font-size: 9px; font-weight: 700; letter-spacing: .15em; color: var(--muted); }
