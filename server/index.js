@@ -55,13 +55,23 @@ function findBinary(name, envOverride) {
         }
       }
     }
+    const pyRoot = path.join(process.env.LOCALAPPDATA, 'Programs', 'Python');
+    if (existsSync(pyRoot)) {
+      let pyDirs = [];
+      try { pyDirs = readdirSync(pyRoot, { withFileTypes: true }).filter(d => d.isDirectory()); } catch {}
+      for (const d of pyDirs) {
+        const candidate = path.join(pyRoot, d.name, 'Scripts', exe);
+        if (existsSync(candidate)) return candidate;
+      }
+    }
   }
   return name;
 }
 
 const BINARIES = {
   'yt-dlp': findBinary('yt-dlp', process.env.YTDLP_PATH),
-  ffmpeg: findBinary('ffmpeg', process.env.FFMPEG_PATH)
+  ffmpeg: findBinary('ffmpeg', process.env.FFMPEG_PATH),
+  demucs: findBinary('demucs', process.env.DEMUCS_PATH)
 };
 const EXTRA_PATH_DIRS = [...new Set(
   Object.values(BINARIES).filter(p => path.isAbsolute(p)).map(p => path.dirname(p))
@@ -233,17 +243,38 @@ app.post('/api/download', async (req, res) => {
     const baseName = path.parse(output).name;
 
     if (mode === 'audio' && audioType !== 'normal') {
-      job.stage = audioType === 'vocals' ? 'Isolating vocals...' : 'Separating music...';
-      job.percent = 99;
-      job.speed = '';
-      job.eta = '';
-      const input = path.join(dir, output);
-      const separated = path.join(dir, `separated-${audioType}.mp3`);
-      const af = audioType === 'vocals'
-        ? 'pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,highpass=f=150,lowpass=f=6500'
-        : 'pan=stereo|c0=c0-c1|c1=c1-c0';
-      await run('ffmpeg', ['-y', '-i', input, '-af', af, '-codec:a', 'libmp3lame', '-q:a', '2', separated], 10 * 60_000, { signal: ac.signal });
-      output = path.basename(separated);
+      const hasDemucs = path.isAbsolute(BINARIES.demucs);
+      if (hasDemucs) {
+        const label = audioType === 'vocals' ? 'Isolating vocals (Demucs AI)' : 'Separating music (Demucs AI)';
+        job.stage = label;
+        job.percent = 5;
+        job.speed = '';
+        job.eta = '';
+        const input = path.join(dir, output);
+        const demucsOut = path.join(dir, 'demucs_out');
+        await run('demucs', ['--two-stems=vocals', '-n', 'htdemucs', '--mp3', '-o', demucsOut, input], 20 * 60_000, {
+          signal: ac.signal,
+          onLine: line => {
+            const pm = line.match(/(\d+)%\|/);
+            if (pm) { job.stage = label; job.percent = Math.min(99, Number(pm[1])); }
+          }
+        });
+        const stemDir = path.join(demucsOut, 'htdemucs', baseName);
+        const stemFile = audioType === 'vocals' ? 'vocals.mp3' : 'no_vocals.mp3';
+        output = path.relative(dir, path.join(stemDir, stemFile));
+      } else {
+        job.stage = audioType === 'vocals' ? 'Isolating vocals...' : 'Separating music...';
+        job.percent = 99;
+        job.speed = '';
+        job.eta = '';
+        const input = path.join(dir, output);
+        const separated = path.join(dir, `separated-${audioType}.mp3`);
+        const af = audioType === 'vocals'
+          ? 'pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,highpass=f=150,lowpass=f=6500'
+          : 'pan=stereo|c0=c0-c1|c1=c1-c0';
+        await run('ffmpeg', ['-y', '-i', input, '-af', af, '-codec:a', 'libmp3lame', '-q:a', '2', separated], 10 * 60_000, { signal: ac.signal });
+        output = path.basename(separated);
+      }
     }
 
     job.stage = 'Sending file...';
