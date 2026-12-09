@@ -303,7 +303,7 @@ app.post('/api/download', async (req, res) => {
       const isVocals = audioType.startsWith('vocals');
       const useDemucs = audioType.endsWith('-ai') && path.isAbsolute(BINARIES.demucs);
       if (useDemucs) {
-        const label = isVocals ? 'Isolating vocals (Demucs AI)' : 'Separating music (Demucs AI)';
+        const label = isVocals ? 'Isolating vocals (AI Studio)' : 'Separating music (AI Studio)';
         updateJob(jobId, { stage: label, percent: 5, speed: '', eta: '' });
         const input = path.join(dir, output);
         const demucsOut = path.join(dir, 'demucs_out');
