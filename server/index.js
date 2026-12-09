@@ -102,10 +102,22 @@ const jobs = new Map();
     if (next.done) entry.clients.clear();
   }
 
-  function parseProgressLine(line, jobId) {
+  function parseProgressLine(line, jobId, clipDuration = null) {
     const m = line.match(/\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+\S+\s+at\s+(\S+)\s+ETA\s+(\S+)/);
     if (m) {
       updateJob(jobId, { stage: 'Downloading', percent: Math.min(100, Number(m[1])), speed: m[2], eta: m[3] });
+      return;
+    }
+    if (/\[youtube\]|\[Pinterest\]|\[info\]/i.test(line)) {
+      const cur = jobs.get(jobId)?.data?.percent || 0;
+      if (cur < 15) updateJob(jobId, { stage: 'Preparing stream...', percent: Math.min(15, cur + 5) });
+      return;
+    }
+    const ff = line.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
+    if (ff && clipDuration > 0) {
+      const t = Number(ff[1]) * 3600 + Number(ff[2]) * 60 + Number(ff[3]);
+      const pct = Math.min(95, Math.max(20, Math.round((t / clipDuration) * 95)));
+      updateJob(jobId, { stage: 'Downloading clip', percent: pct, speed: '', eta: '' });
       return;
     }
     if (/\[Merger\]|\[Fixup/i.test(line)) {
@@ -275,12 +287,13 @@ app.post('/api/download', async (req, res) => {
     } else {
       args.push('-f', `bv*${hCap}[ext=mp4]+ba[ext=m4a]/b${hCap}[ext=mp4]/bv*${hCap}+ba/b`, '--merge-output-format', 'mp4');
     }
+    const clipDuration = end !== null ? (end - (start || 0)) : null;
     if (end !== null) {
       const seek = start || 0;
       args.push('--download-sections', `*${seek}-${end}`);
     }
     args.push(url);
-    await run('yt-dlp', args, 20 * 60_000, { onLine: line => parseProgressLine(line, jobId), signal: ac.signal });
+    await run('yt-dlp', args, 20 * 60_000, { onLine: line => parseProgressLine(line, jobId, clipDuration), signal: ac.signal });
     let files = await readdir(dir);
     let output = files.find(f => mode === 'audio' ? /\.(mp3|m4a|webm|opus|ogg|wav|aac)$/i.test(f) : /\.(mp4|mkv|webm|mov)$/i.test(f));
     if (!output) throw new Error('The source did not provide a downloadable file.');
