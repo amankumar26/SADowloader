@@ -207,6 +207,7 @@ app.post('/api/download', async (req, res) => {
     const url = validateUrl(req.body?.url);
     const mode = ['video', 'audio'].includes(req.body?.mode) ? req.body.mode : 'video';
     const quality = ['480', '720', '1080', 'best'].includes(String(req.body?.quality)) ? String(req.body.quality) : '720';
+    const audioType = ['normal', 'vocals', 'music'].includes(req.body?.audioType) ? req.body.audioType : 'normal';
     const start = parseTimeInput(req.body?.start);
     const end = parseTimeInput(req.body?.end);
     if ((start !== null && (!Number.isFinite(start) || start < 0)) || (end !== null && (!Number.isFinite(end) || end <= 0))) throw new Error('Enter valid trim times (e.g. 12:35 or seconds).');
@@ -230,11 +231,27 @@ app.post('/api/download', async (req, res) => {
     let output = files.find(f => mode === 'audio' ? f.toLowerCase().endsWith('.mp3') : /\.(mp4|mkv|webm|mov)$/i.test(f));
     if (!output) throw new Error('The source did not provide a downloadable file.');
     const baseName = path.parse(output).name;
+
+    if (mode === 'audio' && audioType !== 'normal') {
+      job.stage = audioType === 'vocals' ? 'Isolating vocals...' : 'Separating music...';
+      job.percent = 99;
+      job.speed = '';
+      job.eta = '';
+      const input = path.join(dir, output);
+      const separated = path.join(dir, `separated-${audioType}.mp3`);
+      const af = audioType === 'vocals'
+        ? 'pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,highpass=f=150,lowpass=f=6500'
+        : 'pan=stereo|c0=c0-c1|c1=c1-c0';
+      await run('ffmpeg', ['-y', '-i', input, '-af', af, '-codec:a', 'libmp3lame', '-q:a', '2', separated], 10 * 60_000, { signal: ac.signal });
+      output = path.basename(separated);
+    }
+
     job.stage = 'Sending file...';
     job.percent = 100;
     const filePath = path.join(dir, output);
     const fileStat = await stat(filePath);
-    const downloadName = `${safeTitle(baseName)}.${mode === 'audio' ? 'mp3' : path.extname(output).slice(1)}`;
+    const suffix = mode === 'audio' && audioType !== 'normal' ? `-${audioType}` : '';
+    const downloadName = `${safeTitle(baseName)}${suffix}.${mode === 'audio' ? 'mp3' : path.extname(output).slice(1)}`;
     res.setHeader('Content-Type', mode === 'audio' ? 'audio/mpeg' : 'video/mp4');
     res.setHeader('Content-Length', fileStat.size);
     res.download(filePath, downloadName, async () => {

@@ -26,7 +26,7 @@ function formatTimeInput(raw) {
   return `${digits.slice(0, -4)}:${digits.slice(-4, -2)}:${digits.slice(-2)}`;
 }
 function App() {
-  const [url, setUrl] = useState(''); const [info, setInfo] = useState(null); const [mode, setMode] = useState('video'); const [quality, setQuality] = useState('720');
+  const [url, setUrl] = useState(''); const [info, setInfo] = useState(null); const [mode, setMode] = useState('video'); const [quality, setQuality] = useState('720'); const [audioType, setAudioType] = useState('normal');
   const [start, setStart] = useState(''); const [end, setEnd] = useState(''); const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false); const [progress, setProgress] = useState(null); const [error, setError] = useState(''); const [trimOpen, setTrimOpen] = useState(false); const [installPrompt, setInstallPrompt] = useState(null);
   const source = useMemo(() => detectSource(url.trim()), [url]);
@@ -37,7 +37,7 @@ function App() {
     window.addEventListener('appinstalled', onInstalled);
     return () => { window.removeEventListener('beforeinstallprompt', onPrompt); window.removeEventListener('appinstalled', onInstalled); };
   }, []);
-  const clearMedia = () => { setInfo(null); setError(''); setStart(''); setEnd(''); setTrimOpen(false); };
+  const clearMedia = () => { setInfo(null); setError(''); setStart(''); setEnd(''); setTrimOpen(false); setAudioType('normal'); };
   const fetchInfo = async () => {
     if (!url.trim()) { setError('Paste a video link to get started.'); return; }
     setLoading(true); clearMedia();
@@ -52,7 +52,7 @@ function App() {
       try { const pr = await fetch(`${API}/api/progress/${jobId}`); if (pr.ok) setProgress(await pr.json()); } catch {}
     }, 900);
     try {
-      const r = await fetch(`${API}/api/download`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), mode, quality, start, end, jobId }) });
+      const r = await fetch(`${API}/api/download`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), mode, quality, audioType, start, end, jobId }) });
       if (!r.ok) { const d = await r.json(); throw new Error(d.error || 'Download failed.'); }
       const blob = await r.blob(); const disposition = r.headers.get('content-disposition') || ''; const match = disposition.match(/filename="?([^";]+)"?/i);
       const objectUrl = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = objectUrl; a.download = match?.[1] || `sa-downloader.${mode === 'audio' ? 'mp3' : 'mp4'}`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(objectUrl);
@@ -82,10 +82,11 @@ function App() {
           <div className="media-info">{info.thumbnail ? <img src={info.thumbnail} alt="Media thumbnail"/> : <div className="thumbnail-fallback"><FileVideo/></div>}<div className="media-text"><h3>{info.title}</h3><p>{info.uploader || info.source} <span>·</span> <Clock3 size={13}/> {formatDuration(info.duration)}</p></div></div>
           <div className="section-divider"/><span className="step-label">03 / CHOOSE YOUR FORMAT</span><div className="format-options"><button className={mode === 'video' ? 'format-option selected' : 'format-option'} onClick={() => setMode('video')}><span className="format-icon"><Video size={19}/></span><span><b>Video</b><small>MP4 · With sound</small></span>{mode === 'video' && <Check className="format-check" size={17}/>}</button><button className={mode === 'audio' ? 'format-option selected' : 'format-option'} onClick={() => setMode('audio')}><span className="format-icon"><Music2 size={19}/></span><span><b>Audio</b><small>MP3 · Audio only</small></span>{mode === 'audio' && <Check className="format-check" size={17}/>}</button></div>
           {mode === 'video' && <div className="quality-row">{[['480','480p · Fast'],['720','720p · Balanced'],['1080','1080p · HD'],['best','Best']].map(([q, label]) => <button key={q} className={quality === q ? 'quality-pill selected' : 'quality-pill'} onClick={() => setQuality(q)}>{label}</button>)}</div>}
+          {mode === 'audio' && <div className="quality-row">{[['normal','Normal Audio'],['vocals','Vocals Only'],['music','Music / Instrumental']].map(([t, label]) => <button key={t} className={audioType === t ? 'quality-pill selected' : 'quality-pill'} onClick={() => setAudioType(t)}>{label}</button>)}</div>}
           <button className="trim-toggle" onClick={() => setTrimOpen(!trimOpen)}><span><Scissors size={17}/> Trim your media <small>Optional</small></span><ChevronDown className={trimOpen ? 'chevron up' : 'chevron'}/></button>
           {trimOpen && <div className="trim-fields"><label>Start time<input type="text" inputMode="numeric" placeholder="0:00 (e.g. 12:35)" value={start} onChange={e => setStart(formatTimeInput(e.target.value))}/></label><label>End time<input type="text" inputMode="numeric" placeholder={info.duration ? formatDuration(info.duration) : '16:34'} value={end} onChange={e => setEnd(formatTimeInput(e.target.value))}/></label><p>Type digits (e.g. 1235 → 12:35 or 10530 → 1:05:30). Leave both empty for full media.</p></div>}
           {error && <div className="error"><X size={16}/>{error}</div>}
-          <button className="primary-btn final-download" onClick={download} disabled={downloading}>{downloading ? <><LoaderCircle className="spin" size={18}/> {progress?.percent ? `${progress.stage} ${Math.round(progress.percent)}%${progress.eta ? ` · ETA ${progress.eta}` : ''}` : (progress?.stage || 'Preparing your file...')}</> : <><Download size={18}/> Download {mode === 'audio' ? 'MP3 audio' : 'video'}</>}</button>
+          <button className="primary-btn final-download" onClick={download} disabled={downloading}>{downloading ? <><LoaderCircle className="spin" size={18}/> {progress?.percent ? `${progress.stage} ${Math.round(progress.percent)}%${progress.eta ? ` · ETA ${progress.eta}` : ''}` : (progress?.stage || 'Preparing your file...')}</> : <><Download size={18}/> {mode === 'audio' ? (audioType === 'vocals' ? 'Download Vocals (MP3)' : audioType === 'music' ? 'Download Music (MP3)' : 'Download MP3 audio') : 'Download video'}</>}</button>
           {downloading && progress && <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.max(4, progress.percent || 0)}%` }}/></div>}
           <p className="processing-note">{downloading && progress?.speed ? `Speed: ${progress.speed}` : 'Processing time depends on the source and file size.'}</p>
         </div>
