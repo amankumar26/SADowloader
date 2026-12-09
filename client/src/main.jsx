@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { ArrowDownToLine, AudioLines, Check, ChevronDown, Clipboard, Clock3, Download, FileAudio, FileVideo, Link2, LoaderCircle, Music2, Scissors, ShieldCheck, Sparkles, Video, X } from 'lucide-react';
 import './style.css';
 
-const API = import.meta.env.VITE_API_URL || '';
+const API = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 const sources = [
   { name: 'YouTube', hosts: ['youtube.com', 'youtu.be'] }, { name: 'Instagram', hosts: ['instagram.com'] },
   { name: 'TikTok', hosts: ['tiktok.com'] }, { name: 'Facebook', hosts: ['facebook.com', 'fb.watch'] },

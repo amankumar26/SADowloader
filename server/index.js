@@ -12,7 +12,7 @@ const app = express();
 const PORT = process.env.PORT || 4000;
 app.set('trust proxy', 1);
 app.use(helmet());
-app.use(cors({ origin: process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(',').map(s => s.trim()) : true, exposedHeaders: ['Content-Disposition'] }));
+app.use(cors({ origin: process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(',').map(s => s.trim().replace(/\/+$/, '')) : true, exposedHeaders: ['Content-Disposition'] }));
 app.use(express.json({ limit: '20kb' }));
 app.use('/api', rateLimit({ windowMs: 60_000, limit: 15, standardHeaders: true, legacyHeaders: false, skip: req => req.path.startsWith('/progress') }));
 
