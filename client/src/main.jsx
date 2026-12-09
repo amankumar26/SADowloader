@@ -26,9 +26,10 @@ function App() {
   const [start, setStart] = useState(''); const [end, setEnd] = useState(''); const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false); const [progress, setProgress] = useState(null); const [error, setError] = useState(''); const [trimOpen, setTrimOpen] = useState(false);
   const source = useMemo(() => detectSource(url.trim()), [url]);
+  const clearMedia = () => { setInfo(null); setError(''); setStart(''); setEnd(''); setTrimOpen(false); };
   const fetchInfo = async () => {
     if (!url.trim()) { setError('Paste a video link to get started.'); return; }
-    setLoading(true); setError(''); setInfo(null);
+    setLoading(true); clearMedia();
     try { const r = await fetch(`${API}/api/info`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim() }) }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not fetch this link.'); setInfo(d); }
     catch (e) { setError(e.message || 'Could not connect to the downloader server.'); }
     finally { setLoading(false); }
@@ -46,8 +47,8 @@ function App() {
       const objectUrl = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = objectUrl; a.download = match?.[1] || `sa-downloader.${mode === 'audio' ? 'mp3' : 'mp4'}`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(objectUrl);
     } catch (e) { setError(e.message || 'Download failed.'); } finally { clearInterval(poll); setDownloading(false); setProgress(null); }
   };
-  const reset = () => { if (downloading) return; setUrl(''); setInfo(null); setError(''); setStart(''); setEnd(''); setTrimOpen(false); };
-  const closeModal = () => { if (downloading) return; setInfo(null); setError(''); };
+  const reset = () => { if (downloading) return; setUrl(''); clearMedia(); };
+  const closeModal = () => { if (downloading) return; clearMedia(); };
   useEffect(() => {
     if (!info) return;
     const onKey = e => { if (e.key === 'Escape') closeModal(); };
@@ -59,7 +60,7 @@ function App() {
     <section className="hero" id="top"><div className="eyebrow"><Sparkles size={14}/> YOUR MEDIA, YOUR WAY</div><h1>Everything you want.<br/><span>One simple download.</span></h1><p className="hero-copy">Save videos and audio from supported public links.<br className="desktop"/> No complicated steps. Just paste and go.</p>
       <div className="download-card">
         <div className="card-top"><div><span className="step-label">01 / ADD YOUR LINK</span><h2>Paste a video URL</h2></div><span className="link-icon"><Link2 size={19}/></span></div>
-        <div className="url-box"><Link2 size={18} className="url-icon"/><input value={url} onChange={e => { setUrl(e.target.value); setInfo(null); setError(''); }} onKeyDown={e => e.key === 'Enter' && fetchInfo()} placeholder="https:// paste your link here" aria-label="Video URL"/><button className="paste-btn" onClick={async () => { try { setUrl(await navigator.clipboard.readText()); setInfo(null); setError(''); } catch { setError('Clipboard permission was not available. Paste your link manually.'); } }}><Clipboard size={15}/> Paste</button></div>
+        <div className="url-box"><Link2 size={18} className="url-icon"/><input value={url} onChange={e => { setUrl(e.target.value); clearMedia(); }} onKeyDown={e => e.key === 'Enter' && fetchInfo()} placeholder="https:// paste your link here" aria-label="Video URL"/><button className="paste-btn" onClick={async () => { try { setUrl(await navigator.clipboard.readText()); clearMedia(); } catch { setError('Clipboard permission was not available. Paste your link manually.'); } }}><Clipboard size={15}/> Paste</button></div>
         <div className="source-row"><div className="source-detect">{source && <><span className={source === 'Unsupported source' ? 'source-dot muted' : 'source-dot'}/>{source === 'Unsupported source' ? 'Source not supported' : `Detected: ${source}`}</>}</div><span className="secure"><ShieldCheck size={14}/> Public links only</span></div>
         <button className="primary-btn" onClick={fetchInfo} disabled={loading || !url.trim()}>{loading ? <><LoaderCircle className="spin" size={18}/> Fetching media...</> : <>Fetch media <ArrowDownToLine size={18}/></>}</button>
         {error && !info && <div className="error"><X size={16}/>{error}</div>}
