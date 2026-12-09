@@ -25,9 +25,22 @@ function formatTimeInput(raw) {
   if (digits.length <= 4) return `${digits.slice(0, -2)}:${digits.slice(-2)}`;
   return `${digits.slice(0, -4)}:${digits.slice(-4, -2)}:${digits.slice(-2)}`;
 }
+function subscribeProgress(jobId, onUpdate) {
+  const es = new EventSource(`${API}/api/progress-stream/${jobId}`);
+  es.onmessage = e => {
+    try {
+      const data = JSON.parse(e.data);
+      onUpdate(data);
+      if (data.done) es.close();
+    } catch {}
+  };
+  es.onerror = () => es.close();
+  return () => es.close();
+}
+
 function App() {
   const [url, setUrl] = useState(''); const [info, setInfo] = useState(null); const [mode, setMode] = useState('video'); const [quality, setQuality] = useState('720'); const [audioType, setAudioType] = useState('normal');
-  const [start, setStart] = useState(''); const [end, setEnd] = useState(''); const [loading, setLoading] = useState(false);
+  const [start, setStart] = useState(''); const [end, setEnd] = useState(''); const [loading, setLoading] = useState(false); const [fetchProgress, setFetchProgress] = useState(null);
   const [downloading, setDownloading] = useState(false); const [progress, setProgress] = useState(null); const [error, setError] = useState(''); const [trimOpen, setTrimOpen] = useState(false); const [installPrompt, setInstallPrompt] = useState(null);
   const source = useMemo(() => detectSource(url.trim()), [url]);
   useEffect(() => {
@@ -40,23 +53,23 @@ function App() {
   const clearMedia = () => { setInfo(null); setError(''); setStart(''); setEnd(''); setTrimOpen(false); setAudioType('normal'); };
   const fetchInfo = async () => {
     if (!url.trim()) { setError('Paste a video link to get started.'); return; }
-    setLoading(true); clearMedia();
-    try { const r = await fetch(`${API}/api/info`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim() }) }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not fetch this link.'); setInfo(d); }
+    const jobId = crypto.randomUUID?.() || `info-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    setLoading(true); clearMedia(); setFetchProgress({ stage: 'Fetching media...', percent: 5 });
+    const closeStream = subscribeProgress(jobId, setFetchProgress);
+    try { const r = await fetch(`${API}/api/info`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), jobId }) }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not fetch this link.'); setInfo(d); }
     catch (e) { setError(e.message || 'Could not connect to the downloader server.'); }
-    finally { setLoading(false); }
+    finally { closeStream(); setLoading(false); setFetchProgress(null); }
   };
   const download = async () => {
     const jobId = crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     setDownloading(true); setError(''); setProgress({ stage: 'Starting download...', percent: 0, speed: '', eta: '' });
-    const poll = setInterval(async () => {
-      try { const pr = await fetch(`${API}/api/progress/${jobId}`); if (pr.ok) setProgress(await pr.json()); } catch {}
-    }, 900);
+    const closeStream = subscribeProgress(jobId, setProgress);
     try {
       const r = await fetch(`${API}/api/download`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), mode, quality, audioType, start, end, jobId }) });
       if (!r.ok) { const d = await r.json(); throw new Error(d.error || 'Download failed.'); }
       const blob = await r.blob(); const disposition = r.headers.get('content-disposition') || ''; const match = disposition.match(/filename="?([^";]+)"?/i);
       const objectUrl = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = objectUrl; a.download = match?.[1] || `sa-downloader.${mode === 'audio' ? 'mp3' : 'mp4'}`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(objectUrl);
-    } catch (e) { setError(e.message || 'Download failed.'); } finally { clearInterval(poll); setDownloading(false); setProgress(null); }
+    } catch (e) { setError(e.message || 'Download failed.'); } finally { closeStream(); setDownloading(false); setProgress(null); }
   };
   const reset = () => { if (downloading) return; setUrl(''); clearMedia(); };
   const closeModal = () => { if (downloading) return; clearMedia(); };
@@ -73,7 +86,8 @@ function App() {
         <div className="card-top"><div><span className="step-label">01 / ADD YOUR LINK</span><h2>Paste a video URL</h2></div><span className="link-icon"><Link2 size={19}/></span></div>
         <div className="url-box"><Link2 size={18} className="url-icon"/><input value={url} onChange={e => { setUrl(e.target.value); clearMedia(); }} onKeyDown={e => e.key === 'Enter' && fetchInfo()} placeholder="https:// paste your link here" aria-label="Video URL"/><button className="paste-btn" onClick={async () => { try { setUrl(await navigator.clipboard.readText()); clearMedia(); } catch { setError('Clipboard permission was not available. Paste your link manually.'); } }}><Clipboard size={15}/> Paste</button></div>
         <div className="source-row"><div className="source-detect">{source && <><span className={source === 'Unsupported source' ? 'source-dot muted' : 'source-dot'}/>{source === 'Unsupported source' ? 'Source not supported' : `Detected: ${source}`}</>}</div><span className="secure"><ShieldCheck size={14}/> Public links only</span></div>
-        <button className="primary-btn" onClick={fetchInfo} disabled={loading || !url.trim()}>{loading ? <><LoaderCircle className="spin" size={18}/> Fetching media...</> : <>Fetch media <ArrowDownToLine size={18}/></>}</button>
+        <button className="primary-btn" onClick={fetchInfo} disabled={loading || !url.trim()}>{loading ? <><LoaderCircle className="spin" size={18}/> {`${fetchProgress?.stage || 'Fetching media...'} ${Math.round(fetchProgress?.percent || 0)}%`}</> : <>Fetch media <ArrowDownToLine size={18}/></>}</button>
+        {loading && fetchProgress && <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.max(6, fetchProgress.percent || 0)}%` }}/></div>}
         {error && !info && <div className="error"><X size={16}/>{error}</div>}
       </div>
       {info && <div className="modal-backdrop" onClick={e => e.target === e.currentTarget && closeModal()}>

@@ -58,7 +58,7 @@ function findBinary(name, envOverride) {
     const pyRoot = path.join(process.env.LOCALAPPDATA, 'Programs', 'Python');
     if (existsSync(pyRoot)) {
       let pyDirs = [];
-      try { pyDirs = readdirSync(pyRoot, { withFileTypes: true }).filter(d => d.isDirectory()); } catch {}
+      try { pyDirs = readdirSync(pyRoot, { withFileTypes: true }).filter(d => d.isDirectory()); } catch { }
       for (const d of pyDirs) {
         const candidate = path.join(pyRoot, d.name, 'Scripts', exe);
         if (existsSync(candidate)) return candidate;
@@ -82,135 +82,175 @@ const CHILD_ENV = EXTRA_PATH_DIRS.length
 
 const jobs = new Map();
 
-function parseProgressLine(line, job) {
-  const m = line.match(/\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+\S+\s+at\s+(\S+)\s+ETA\s+(\S+)/);
-  if (m) {
-    job.stage = 'Downloading';
-    job.percent = Math.min(100, Number(m[1]));
-    job.speed = m[2];
-    job.eta = m[3];
-    return;
+  function updateJob(jobId, patch) {
+    if (!jobId) return;
+    let entry = jobs.get(jobId);
+    if (!entry) {
+      entry = { data: { stage: 'Starting...', percent: 0, speed: '', eta: '', done: false }, clients: new Set() };
+      jobs.set(jobId, entry);
+    }
+    const prev = entry.data;
+    const next = { ...prev, ...patch };
+    const changed = next.stage !== prev.stage || Math.round(next.percent) !== Math.round(prev.percent) || next.done !== prev.done || next.eta !== prev.eta;
+    entry.data = next;
+    if (!changed) return;
+    const payload = `data: ${JSON.stringify(next)}\n\n`;
+    for (const res of entry.clients) {
+      res.write(payload);
+      if (next.done) res.end();
+    }
+    if (next.done) entry.clients.clear();
   }
-  if (/\[Merger\]|\[Fixup/i.test(line)) {
-    job.stage = 'Merging audio & video...';
-    job.percent = 99;
-    job.speed = '';
-    job.eta = '';
-  } else if (/\[ExtractAudio\]/i.test(line)) {
-    job.stage = 'Extracting MP3 audio...';
-    job.percent = 99;
-    job.speed = '';
-    job.eta = '';
-  }
-}
 
-function run(command, args, timeoutMs = 120_000, { onLine, signal } = {}) {
-  const resolved = BINARIES[command] || command;
-  return new Promise((resolve, reject) => {
-    const child = spawn(resolved, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: CHILD_ENV });
-    let stdout = '', stderr = '', lineBuf = '';
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    const onAbort = () => child.kill('SIGKILL');
-    signal?.addEventListener('abort', onAbort, { once: true });
-    const feedLines = chunk => {
-      if (!onLine) return;
-      lineBuf += chunk.toString();
-      const parts = lineBuf.split(/\r?\n|\r/);
-      lineBuf = parts.pop() || '';
-      for (const p of parts) if (p.trim()) onLine(p);
-    };
-    child.stdout.on('data', d => { stdout += d.toString(); feedLines(d); });
-    child.stderr.on('data', d => { stderr += d.toString(); feedLines(d); });
-    child.on('error', err => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); reject(err); });
-    child.on('close', code => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-      if (code === 0) resolve(stdout.trim());
-      else reject(new Error(stderr.slice(-1200) || `Process exited with code ${code}`));
+  function parseProgressLine(line, jobId) {
+    const m = line.match(/\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+\S+\s+at\s+(\S+)\s+ETA\s+(\S+)/);
+    if (m) {
+      updateJob(jobId, { stage: 'Downloading', percent: Math.min(100, Number(m[1])), speed: m[2], eta: m[3] });
+      return;
+    }
+    if (/\[Merger\]|\[Fixup/i.test(line)) {
+      updateJob(jobId, { stage: 'Merging audio & video...', percent: 99, speed: '', eta: '' });
+    } else if (/\[ExtractAudio\]/i.test(line)) {
+      updateJob(jobId, { stage: 'Extracting audio...', percent: 99, speed: '', eta: '' });
+    }
+  }
+
+  function run(command, args, timeoutMs = 120_000, { onLine, signal } = {}) {
+    const resolved = BINARIES[command] || command;
+    return new Promise((resolve, reject) => {
+      const child = spawn(resolved, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: CHILD_ENV });
+      let stdout = '', stderr = '', lineBuf = '';
+      const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+      const onAbort = () => child.kill('SIGKILL');
+      signal?.addEventListener('abort', onAbort, { once: true });
+      const feedLines = chunk => {
+        if (!onLine) return;
+        lineBuf += chunk.toString();
+        const parts = lineBuf.split(/\r?\n|\r/);
+        lineBuf = parts.pop() || '';
+        for (const p of parts) if (p.trim()) onLine(p);
+      };
+      child.stdout.on('data', d => { stdout += d.toString(); feedLines(d); });
+      child.stderr.on('data', d => { stderr += d.toString(); feedLines(d); });
+      child.on('error', err => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); reject(err); });
+      child.on('close', code => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        if (code === 0) resolve(stdout.trim());
+        else reject(new Error(stderr.slice(-1200) || `Process exited with code ${code}`));
+      });
     });
-  });
-}
-const safeTitle = s => String(s || 'media').replace(/[\\/:*?"<>|\u0000-\u001F]/g, '').slice(0, 90) || 'media';
-
-function parseTimeInput(val) {
-  if (val === '' || val == null) return null;
-  if (typeof val === 'number') return Number.isFinite(val) && val >= 0 ? val : NaN;
-  const s = String(val).trim();
-  if (!s) return null;
-  if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s);
-  if (/^\d{1,3}(?::\d{1,2}){1,2}(?:\.\d+)?$/.test(s)) {
-    const parts = s.split(':').map(Number);
-    if (parts.length === 2) {
-      const [m, sec] = parts;
-      return sec < 60 ? m * 60 + sec : NaN;
-    }
-    const [h, m, sec] = parts;
-    return m < 60 && sec < 60 ? h * 3600 + m * 60 + sec : NaN;
   }
-  return NaN;
-}
+  const safeTitle = s => String(s || 'media').replace(/[\\/:*?"<>|\u0000-\u001F]/g, '').slice(0, 90) || 'media';
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'SA DOWNLOADER' }));
-app.get('/api/progress/:jobId', (req, res) => {
-  res.json(jobs.get(req.params.jobId) || { stage: 'Starting...', percent: 0, speed: '', eta: '' });
-});
-const infoCache = new Map();
-
-function isYouTubeUrl(raw) {
-  try {
-    const host = new URL(raw).hostname.toLowerCase().replace(/^www\./, '');
-    return host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be';
-  } catch { return false; }
-}
-
-async function fastYouTubeInfo(url) {
-  const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), 8000);
-  try {
-    const [oeRes, htmlRes] = await Promise.all([
-      fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`, { signal: ac.signal }),
-      fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ac.signal }).catch(() => null)
-    ]);
-    if (!oeRes.ok) return null;
-    const oe = await oeRes.json();
-    let duration = null;
-    if (htmlRes?.ok) {
-      const html = await htmlRes.text();
-      const m = html.match(/"lengthSeconds":"(\d+)"/);
-      if (m) duration = Number(m[1]);
+  function parseTimeInput(val) {
+    if (val === '' || val == null) return null;
+    if (typeof val === 'number') return Number.isFinite(val) && val >= 0 ? val : NaN;
+    const s = String(val).trim();
+    if (!s) return null;
+    if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s);
+    if (/^\d{1,3}(?::\d{1,2}){1,2}(?:\.\d+)?$/.test(s)) {
+      const parts = s.split(':').map(Number);
+      if (parts.length === 2) {
+        const [m, sec] = parts;
+        return sec < 60 ? m * 60 + sec : NaN;
+      }
+      const [h, m, sec] = parts;
+      return m < 60 && sec < 60 ? h * 3600 + m * 60 + sec : NaN;
     }
-    return {
-      title: oe.title || 'Untitled media',
-      thumbnail: oe.thumbnail_url || null,
-      duration,
-      uploader: oe.author_name || '',
-      source: 'Youtube',
-      formats: { video: true, audio: true }
-    };
-  } catch { return null; }
-  finally { clearTimeout(timer); }
-}
+    return NaN;
+  }
 
-app.post('/api/info', async (req, res) => {
-  try {
-    const url = validateUrl(req.body?.url);
-    const cached = infoCache.get(url);
-    if (cached && cached.expires > Date.now()) return res.json(cached.data);
-    let info = isYouTubeUrl(url) ? await fastYouTubeInfo(url) : null;
-    if (!info) {
-      const raw = await run('yt-dlp', ['--no-warnings', '--no-playlist', '--flat-playlist', '--dump-single-json', url]);
-      const data = JSON.parse(raw);
-      info = { title: data.title || 'Untitled media', thumbnail: data.thumbnail || null, duration: data.duration || null, uploader: data.uploader || data.channel || '', source: data.extractor_key || data.extractor || 'Media source', formats: { video: true, audio: true } };
+  app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'SA DOWNLOADER' }));
+  app.get('/api/progress/:jobId', (req, res) => {
+    res.json(jobs.get(req.params.jobId)?.data || { stage: 'Starting...', percent: 0, speed: '', eta: '' });
+  });
+  app.get('/api/progress-stream/:jobId', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+    const { jobId } = req.params;
+    let entry = jobs.get(jobId);
+    if (!entry) {
+      entry = { data: { stage: 'Starting...', percent: 0, speed: '', eta: '', done: false }, clients: new Set() };
+      jobs.set(jobId, entry);
     }
-    infoCache.set(url, { data: info, expires: Date.now() + 10 * 60_000 });
-    res.json(info);
-  } catch (err) { res.status(400).json({ error: friendly(err) }); }
+    res.write(`data: ${JSON.stringify(entry.data)}\n\n`);
+    if (entry.data.done) return res.end();
+    entry.clients.add(res);
+    req.on('close', () => entry.clients.delete(res));
+  });
+  const infoCache = new Map();
+
+  function isYouTubeUrl(raw) {
+    try {
+      const host = new URL(raw).hostname.toLowerCase().replace(/^www\./, '');
+      return host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be';
+    } catch { return false; }
+  }
+
+  async function fastYouTubeInfo(url) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 8000);
+    try {
+      const [oeRes, htmlRes] = await Promise.all([
+        fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`, { signal: ac.signal }),
+        fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ac.signal }).catch(() => null)
+      ]);
+      if (!oeRes.ok) return null;
+      const oe = await oeRes.json();
+      let duration = null;
+      if (htmlRes?.ok) {
+        const html = await htmlRes.text();
+        const m = html.match(/"lengthSeconds":"(\d+)"/);
+        if (m) duration = Number(m[1]);
+      }
+      return {
+        title: oe.title || 'Untitled media',
+        thumbnail: oe.thumbnail_url || null,
+        duration,
+        uploader: oe.author_name || '',
+        source: 'Youtube',
+        formats: { video: true, audio: true }
+      };
+    } catch { return null; }
+    finally { clearTimeout(timer); }
+  }
+
+  app.post('/api/info', async (req, res) => {
+    const jobId = typeof req.body?.jobId === 'string' ? req.body.jobId.slice(0, 64) : '';
+    try {
+      updateJob(jobId, { stage: 'Validating link...', percent: 15, done: false });
+      const url = validateUrl(req.body?.url);
+      const cached = infoCache.get(url);
+      if (cached && cached.expires > Date.now()) {
+        updateJob(jobId, { stage: 'Ready', percent: 100, done: true });
+        setTimeout(() => jobs.delete(jobId), 15_000);
+        return res.json(cached.data);
+      }
+      updateJob(jobId, { stage: 'Fetching media...', percent: 45 });
+      let info = isYouTubeUrl(url) ? await fastYouTubeInfo(url) : null;
+      if (!info) {
+        updateJob(jobId, { stage: 'Extracting info...', percent: 65 });
+        const raw = await run('yt-dlp', ['--no-warnings', '--no-playlist', '--flat-playlist', '--dump-single-json', url]);
+        const data = JSON.parse(raw);
+        info = { title: data.title || 'Untitled media', thumbnail: data.thumbnail || null, duration: data.duration || null, uploader: data.uploader || data.channel || '', source: data.extractor_key || data.extractor || 'Media source', formats: { video: true, audio: true } };
+      }
+      updateJob(jobId, { stage: 'Ready', percent: 100, done: true });
+      if (jobId) setTimeout(() => jobs.delete(jobId), 15_000);
+      infoCache.set(url, { data: info, expires: Date.now() + 10 * 60_000 });
+      res.json(info);
+  } catch (err) {
+    updateJob(jobId, { stage: 'Failed', percent: 0, done: true });
+    if (jobId) setTimeout(() => jobs.delete(jobId), 5_000);
+    res.status(400).json({ error: friendly(err) });
+  }
 });
 app.post('/api/download', async (req, res) => {
   let dir;
   const jobId = typeof req.body?.jobId === 'string' ? req.body.jobId.slice(0, 64) : '';
-  const job = { stage: 'Starting download...', percent: 0, speed: '', eta: '' };
-  if (jobId) jobs.set(jobId, job);
+  updateJob(jobId, { stage: 'Starting download...', percent: 0, speed: '', eta: '', done: false });
   const ac = new AbortController();
   res.on('close', () => { if (!res.writableEnded) ac.abort(); });
   try {
@@ -240,7 +280,7 @@ app.post('/api/download', async (req, res) => {
       args.push('--download-sections', `*${seek}-${end}`);
     }
     args.push(url);
-    await run('yt-dlp', args, 20 * 60_000, { onLine: line => parseProgressLine(line, job), signal: ac.signal });
+    await run('yt-dlp', args, 20 * 60_000, { onLine: line => parseProgressLine(line, jobId), signal: ac.signal });
     let files = await readdir(dir);
     let output = files.find(f => mode === 'audio' ? /\.(mp3|m4a|webm|opus|ogg|wav|aac)$/i.test(f) : /\.(mp4|mkv|webm|mov)$/i.test(f));
     if (!output) throw new Error('The source did not provide a downloadable file.');
@@ -251,27 +291,21 @@ app.post('/api/download', async (req, res) => {
       const useDemucs = audioType.endsWith('-ai') && path.isAbsolute(BINARIES.demucs);
       if (useDemucs) {
         const label = isVocals ? 'Isolating vocals (Demucs AI)' : 'Separating music (Demucs AI)';
-        job.stage = label;
-        job.percent = 5;
-        job.speed = '';
-        job.eta = '';
+        updateJob(jobId, { stage: label, percent: 5, speed: '', eta: '' });
         const input = path.join(dir, output);
         const demucsOut = path.join(dir, 'demucs_out');
         await run('demucs', ['--two-stems=vocals', '-n', 'htdemucs', '--segment', '7', '--mp3', '--mp3-bitrate', '192', '-o', demucsOut, input], 20 * 60_000, {
           signal: ac.signal,
           onLine: line => {
             const pm = line.match(/(\d+)%\|/);
-            if (pm) { job.stage = label; job.percent = Math.min(99, Number(pm[1])); }
+            if (pm) updateJob(jobId, { stage: label, percent: Math.min(99, Number(pm[1])) });
           }
         });
         const stemDir = path.join(demucsOut, 'htdemucs', baseName);
         const stemFile = isVocals ? 'vocals.mp3' : 'no_vocals.mp3';
         output = path.relative(dir, path.join(stemDir, stemFile));
       } else {
-        job.stage = isVocals ? 'Isolating vocals...' : 'Separating music...';
-        job.percent = 99;
-        job.speed = '';
-        job.eta = '';
+        updateJob(jobId, { stage: isVocals ? 'Isolating vocals...' : 'Separating music...', percent: 99, speed: '', eta: '' });
         const input = path.join(dir, output);
         const separated = path.join(dir, `separated-${audioType}.mp3`);
         const af = isVocals
@@ -282,8 +316,7 @@ app.post('/api/download', async (req, res) => {
       }
     }
 
-    job.stage = 'Sending file...';
-    job.percent = 100;
+    updateJob(jobId, { stage: 'Sending file...', percent: 100, done: true });
     const filePath = path.join(dir, output);
     const fileStat = await stat(filePath);
     const suffix = mode === 'audio' && audioType !== 'normal' ? `-${audioType}` : '';
@@ -292,11 +325,12 @@ app.post('/api/download', async (req, res) => {
     res.setHeader('Content-Length', fileStat.size);
     res.download(filePath, downloadName, async () => {
       if (jobId) setTimeout(() => jobs.delete(jobId), 30_000);
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      await rm(dir, { recursive: true, force: true }).catch(() => { });
     });
   } catch (err) {
-    if (jobId) jobs.delete(jobId);
-    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
+    updateJob(jobId, { stage: 'Failed', percent: 0, done: true });
+    if (jobId) setTimeout(() => jobs.delete(jobId), 5_000);
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => { });
     if (!res.headersSent) res.status(400).json({ error: friendly(err) });
   }
 });
