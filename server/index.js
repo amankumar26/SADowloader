@@ -217,7 +217,7 @@ app.post('/api/download', async (req, res) => {
     const url = validateUrl(req.body?.url);
     const mode = ['video', 'audio'].includes(req.body?.mode) ? req.body.mode : 'video';
     const quality = ['480', '720', '1080', 'best'].includes(String(req.body?.quality)) ? String(req.body.quality) : '720';
-    const audioType = ['normal', 'vocals', 'music'].includes(req.body?.audioType) ? req.body.audioType : 'normal';
+    const audioType = ['normal', 'vocals', 'music', 'vocals-ai', 'music-ai'].includes(req.body?.audioType) ? req.body.audioType : 'normal';
     const start = parseTimeInput(req.body?.start);
     const end = parseTimeInput(req.body?.end);
     if ((start !== null && (!Number.isFinite(start) || start < 0)) || (end !== null && (!Number.isFinite(end) || end <= 0))) throw new Error('Enter valid trim times (e.g. 12:35 or seconds).');
@@ -229,8 +229,12 @@ app.post('/api/download', async (req, res) => {
     const template = path.join(dir, '%(title).80s.%(ext)s');
     const args = ['--no-warnings', '--no-playlist', '--newline', '--concurrent-fragments', '8', '--restrict-filenames', '-o', template];
     const hCap = quality === 'best' ? '' : `[height<=${quality}]`;
-    if (mode === 'audio') args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
-    else args.push('-f', `bv*${hCap}[ext=mp4]+ba[ext=m4a]/b${hCap}[ext=mp4]/bv*${hCap}+ba/b`, '--merge-output-format', 'mp4');
+    if (mode === 'audio') {
+      if (audioType === 'normal') args.push('-x', '--audio-format', 'mp3', '--audio-quality', '4');
+      else args.push('-f', 'ba[ext=m4a]/ba');
+    } else {
+      args.push('-f', `bv*${hCap}[ext=mp4]+ba[ext=m4a]/b${hCap}[ext=mp4]/bv*${hCap}+ba/b`, '--merge-output-format', 'mp4');
+    }
     if (end !== null) {
       const seek = start || 0;
       args.push('--download-sections', `*${seek}-${end}`);
@@ -238,21 +242,22 @@ app.post('/api/download', async (req, res) => {
     args.push(url);
     await run('yt-dlp', args, 20 * 60_000, { onLine: line => parseProgressLine(line, job), signal: ac.signal });
     let files = await readdir(dir);
-    let output = files.find(f => mode === 'audio' ? f.toLowerCase().endsWith('.mp3') : /\.(mp4|mkv|webm|mov)$/i.test(f));
+    let output = files.find(f => mode === 'audio' ? /\.(mp3|m4a|webm|opus|ogg|wav|aac)$/i.test(f) : /\.(mp4|mkv|webm|mov)$/i.test(f));
     if (!output) throw new Error('The source did not provide a downloadable file.');
     const baseName = path.parse(output).name;
 
     if (mode === 'audio' && audioType !== 'normal') {
-      const hasDemucs = path.isAbsolute(BINARIES.demucs);
-      if (hasDemucs) {
-        const label = audioType === 'vocals' ? 'Isolating vocals (Demucs AI)' : 'Separating music (Demucs AI)';
+      const isVocals = audioType.startsWith('vocals');
+      const useDemucs = audioType.endsWith('-ai') && path.isAbsolute(BINARIES.demucs);
+      if (useDemucs) {
+        const label = isVocals ? 'Isolating vocals (Demucs AI)' : 'Separating music (Demucs AI)';
         job.stage = label;
         job.percent = 5;
         job.speed = '';
         job.eta = '';
         const input = path.join(dir, output);
         const demucsOut = path.join(dir, 'demucs_out');
-        await run('demucs', ['--two-stems=vocals', '-n', 'htdemucs', '--mp3', '-o', demucsOut, input], 20 * 60_000, {
+        await run('demucs', ['--two-stems=vocals', '-n', 'htdemucs', '--segment', '7', '--mp3', '--mp3-bitrate', '192', '-o', demucsOut, input], 20 * 60_000, {
           signal: ac.signal,
           onLine: line => {
             const pm = line.match(/(\d+)%\|/);
@@ -260,19 +265,19 @@ app.post('/api/download', async (req, res) => {
           }
         });
         const stemDir = path.join(demucsOut, 'htdemucs', baseName);
-        const stemFile = audioType === 'vocals' ? 'vocals.mp3' : 'no_vocals.mp3';
+        const stemFile = isVocals ? 'vocals.mp3' : 'no_vocals.mp3';
         output = path.relative(dir, path.join(stemDir, stemFile));
       } else {
-        job.stage = audioType === 'vocals' ? 'Isolating vocals...' : 'Separating music...';
+        job.stage = isVocals ? 'Isolating vocals...' : 'Separating music...';
         job.percent = 99;
         job.speed = '';
         job.eta = '';
         const input = path.join(dir, output);
         const separated = path.join(dir, `separated-${audioType}.mp3`);
-        const af = audioType === 'vocals'
+        const af = isVocals
           ? 'pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,highpass=f=150,lowpass=f=6500'
           : 'pan=stereo|c0=c0-c1|c1=c1-c0';
-        await run('ffmpeg', ['-y', '-i', input, '-af', af, '-codec:a', 'libmp3lame', '-q:a', '2', separated], 10 * 60_000, { signal: ac.signal });
+        await run('ffmpeg', ['-y', '-i', input, '-af', af, '-codec:a', 'libmp3lame', '-q:a', '4', separated], 10 * 60_000, { signal: ac.signal });
         output = path.basename(separated);
       }
     }
