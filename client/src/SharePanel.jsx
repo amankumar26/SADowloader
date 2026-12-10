@@ -211,13 +211,14 @@ export default function SharePanel({ apiBase, initialShareId, onBack }) {
       if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') updatePeer({ status: 'Paused (waiting)' });
     };
 
-    dc.bufferedAmountLowThreshold = CHUNK_SIZE * 4;
+    dc.bufferedAmountLowThreshold = 512 * 1024;
 
     const sendFilesFrom = async (startIdx, startOffset) => {
       const list = filesRef.current;
       const totalBytes = list.reduce((a, f) => a + f.size, 0) || 1;
       let sentTotal = list.slice(0, startIdx).reduce((a, f) => a + f.size, 0) + startOffset;
-      updatePeer({ status: 'Sending...', progress: Math.round((sentTotal / totalBytes) * 100) });
+      let lastUi = 0;
+      updatePeer({ status: 'Sending...', progress: Math.min(99, Math.round((sentTotal / totalBytes) * 100)) });
 
       for (let i = startIdx; i < list.length; i++) {
         if (state.cancelled || dc.readyState !== 'open') return;
@@ -228,11 +229,12 @@ export default function SharePanel({ apiBase, initialShareId, onBack }) {
         }
         while (offset < file.size) {
           if (state.cancelled || dc.readyState !== 'open') return;
-          if (dc.bufferedAmount > CHUNK_SIZE * 16) {
+          while (dc.bufferedAmount > 4 * 1024 * 1024) {
+            if (state.cancelled || dc.readyState !== 'open') return;
             await new Promise(res => {
               const onLow = () => { dc.removeEventListener('bufferedamountlow', onLow); res(); };
               dc.addEventListener('bufferedamountlow', onLow);
-              setTimeout(res, 150);
+              setTimeout(() => { dc.removeEventListener('bufferedamountlow', onLow); res(); }, 25);
             });
           }
           const slice = file.slice(offset, offset + CHUNK_SIZE);
@@ -241,12 +243,16 @@ export default function SharePanel({ apiBase, initialShareId, onBack }) {
           dc.send(buf);
           offset += buf.byteLength;
           sentTotal += buf.byteLength;
-          updatePeer({ status: 'Sending...', progress: Math.min(100, Math.round((sentTotal / totalBytes) * 100)) });
+          const nowTs = Date.now();
+          if (nowTs - lastUi > 150) {
+            lastUi = nowTs;
+            updatePeer({ status: 'Sending...', progress: Math.min(99, Math.round(((sentTotal - dc.bufferedAmount) / totalBytes) * 100)) });
+          }
         }
         dc.send(JSON.stringify({ type: 'file-end', index: i }));
       }
       dc.send(JSON.stringify({ type: 'all-done' }));
-      updatePeer({ status: 'Completed', progress: 100 });
+      updatePeer({ status: 'Finalizing transfer...', progress: 99 });
     };
 
     dc.onmessage = e => {
@@ -255,6 +261,11 @@ export default function SharePanel({ apiBase, initialShareId, onBack }) {
         const m = JSON.parse(e.data);
         if (m.type === 'resume-state') {
           sendFilesFrom(m.fileIndex || 0, m.offset || 0);
+        } else if (m.type === 'ack-progress') {
+          const totalBytes = filesRef.current.reduce((a, f) => a + f.size, 0) || 1;
+          updatePeer({ status: 'Sending...', progress: Math.min(99, Math.round((m.totalReceived / totalBytes) * 100)) });
+        } else if (m.type === 'ack-done') {
+          updatePeer({ status: 'Completed', progress: 100 });
         }
       } catch {}
     };
@@ -372,6 +383,8 @@ export default function SharePanel({ apiBase, initialShareId, onBack }) {
 
     pc.ondatachannel = ev => {
       const dc = ev.channel;
+      let lastRxUi = 0;
+      let lastAck = 0;
       dc.onopen = () => {
         setRxStatus('transferring');
         const b = rxBuffersRef.current;
@@ -396,14 +409,25 @@ export default function SharePanel({ apiBase, initialShareId, onBack }) {
             b.chunks = [];
             b.fileBytes = 0;
             b.doneCount = m.index + 1;
+            setRxProgress(p => ({ ...p, fileIndex: b.fileIndex, fileBytes: 0, totalReceived: b.totalReceived }));
           } else if (m.type === 'all-done') {
+            setRxProgress(p => ({ ...p, totalReceived: b.totalReceived }));
             setRxStatus('done');
+            if (dc.readyState === 'open') dc.send(JSON.stringify({ type: 'ack-done' }));
           }
         } else {
           b.chunks.push(msgEv.data);
           b.fileBytes += msgEv.data.byteLength;
           b.totalReceived += msgEv.data.byteLength;
-          setRxProgress(p => ({ ...p, fileIndex: b.fileIndex, fileBytes: b.fileBytes, totalReceived: b.totalReceived }));
+          const nowTs = Date.now();
+          if (nowTs - lastRxUi > 120) {
+            lastRxUi = nowTs;
+            setRxProgress(p => ({ ...p, fileIndex: b.fileIndex, fileBytes: b.fileBytes, totalReceived: b.totalReceived }));
+          }
+          if (nowTs - lastAck > 250 && dc.readyState === 'open') {
+            lastAck = nowTs;
+            dc.send(JSON.stringify({ type: 'ack-progress', totalReceived: b.totalReceived }));
+          }
         }
       };
     };
