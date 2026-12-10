@@ -5,6 +5,7 @@ import SharePanel from './SharePanel.jsx';
 import './style.css';
 
 const API = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const FALLBACK_API = (import.meta.env.VITE_FALLBACK_API_URL || import.meta.env.VITE_SHARE_API_URL || '').replace(/\/+$/, '');
 const SHARE_API = (import.meta.env.VITE_SHARE_API_URL || API).replace(/\/+$/, '');
 const sources = [
   { name: 'YouTube', hosts: ['youtube.com', 'youtu.be'] }, { name: 'Instagram', hosts: ['instagram.com'] },
@@ -38,8 +39,8 @@ function parseTimeSeconds(val) {
   }
   return NaN;
 }
-function subscribeProgress(jobId, onUpdate) {
-  const es = new EventSource(`${API}/api/progress-stream/${jobId}`);
+function subscribeProgress(base, jobId, onUpdate) {
+  const es = new EventSource(`${base}/api/progress-stream/${jobId}`);
   es.onmessage = e => {
     try {
       const data = JSON.parse(e.data);
@@ -96,21 +97,47 @@ function App() {
     return () => { window.removeEventListener('beforeinstallprompt', onPrompt); window.removeEventListener('appinstalled', onInstalled); };
   }, []);
   const clearMedia = () => { setInfo(null); setError(''); setStart(''); setEnd(''); setTrimOpen(false); setAudioType('normal'); };
+  const [apiBase, setApiBase] = useState(API);
+  const fetchWithFallback = async (path, options, jobId, onProgress) => {
+    const bases = FALLBACK_API && FALLBACK_API !== API ? [API, FALLBACK_API] : [API];
+    let lastErr;
+    for (const base of bases) {
+      const closeStream = jobId ? subscribeProgress(base, jobId, onProgress) : () => {};
+      try {
+        const res = await fetch(`${base}${path}`, options);
+        if (res.status >= 502 && bases.length > 1 && base !== bases[bases.length - 1]) {
+          closeStream();
+          continue;
+        }
+        setApiBase(base);
+        return { res, closeStream };
+      } catch (err) {
+        closeStream();
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error('Could not connect to the downloader server.');
+  };
   const fetchInfo = async () => {
     if (!url.trim()) { setError('Paste a video link to get started.'); return; }
     const jobId = crypto.randomUUID?.() || `info-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     setLoading(true); clearMedia(); setFetchProgress({ stage: 'Fetching media...', percent: 5 });
-    const closeStream = subscribeProgress(jobId, setFetchProgress);
-    try { const r = await fetch(`${API}/api/info`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), jobId }) }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not fetch this link.'); setInfo(d); }
+    let closeStream = () => {};
+    try {
+      const out = await fetchWithFallback('/api/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), jobId }) }, jobId, setFetchProgress);
+      closeStream = out.closeStream;
+      const d = await out.res.json(); if (!out.res.ok) throw new Error(d.error || 'Could not fetch this link.'); setInfo(d);
+    }
     catch (e) { setError(e.message || 'Could not connect to the downloader server.'); }
     finally { closeStream(); setLoading(false); setFetchProgress(null); }
   };
   const download = async () => {
     const jobId = crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     setDownloading(true); setError(''); setProgress({ stage: 'Starting download...', percent: 0, speed: '', eta: '' });
-    const closeStream = subscribeProgress(jobId, setProgress);
+    const base = apiBase || API;
+    const closeStream = subscribeProgress(base, jobId, setProgress);
     try {
-      const r = await fetch(`${API}/api/download`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), mode, quality, audioType, start, end, jobId }) });
+      const r = await fetch(`${base}/api/download`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), mode, quality, audioType, start, end, jobId }) });
       if (!r.ok) { const d = await r.json(); throw new Error(d.error || 'Download failed.'); }
       const blob = await r.blob(); const disposition = r.headers.get('content-disposition') || ''; const match = disposition.match(/filename="?([^";]+)"?/i);
       const objectUrl = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = objectUrl; a.download = match?.[1] || `sa-downloader.${mode === 'audio' ? 'mp3' : 'mp4'}`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(objectUrl);
